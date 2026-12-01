@@ -12,6 +12,8 @@ https://jian417.github.io/file-crypto/
 
 - [简单的喵桑 (@jian417)](https://github.com/jian417)
 
+开发方式：与 AI 协作完成（架构、编码、测试）。
+
 本项目源代码见 `src/` 目录，可自行构建。
 
 
