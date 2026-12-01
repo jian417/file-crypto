@@ -7,14 +7,17 @@
 
 https://frewily.github.io/file-crypto/
 
+
 ## 作者与致谢
 
-- 原作者：简单的喵桑
-- 网页部署与维护：frewily
+- 原作者：[简单的喵桑 (@jian417)](https://github.com/jian417)
+- 网页部署与维护：[frewily](https://github.com/frewily)
 
 感谢原作者开发并分享本工具。
+
 本仓库仅提供网页部署与相关维护，
 原始工具的署名及相关权利归原作者所有。
+
 
 ## 主要功能
 
