@@ -71,6 +71,85 @@
     return len;
   }
 
+  // ---------------- RAR ----------------
+  const RAR4_SIG = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00];
+  const RAR5_SIG = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00];
+
+  function isRar4At(b, o) {
+    if (o + RAR4_SIG.length > b.length) return false;
+    for (let i = 0; i < RAR4_SIG.length; i++) if (b[o + i] !== RAR4_SIG[i]) return false;
+    return true;
+  }
+  function isRar5At(b, o) {
+    if (o + RAR5_SIG.length > b.length) return false;
+    for (let i = 0; i < RAR5_SIG.length; i++) if (b[o + i] !== RAR5_SIG[i]) return false;
+    return true;
+  }
+  function isRarAt(b, o) { return isRar5At(b, o) || isRar4At(b, o); }
+
+  // RAR5 变长整数（最高 63 位，够用于块大小）
+  function rar5Vint(b, p, end) {
+    let v = 0, shift = 0, i = p;
+    while (i < end && shift < 63) {
+      const x = b[i++];
+      v += (x & 0x7F) * Math.pow(2, shift);
+      if ((x & 0x80) === 0) return { v: v, next: i };
+      shift += 7;
+    }
+    return null;
+  }
+
+  // RAR5：逐块跳过，遇到 type=5（end of archive）即结束
+  function rar5Length(b, o) {
+    if (!isRar5At(b, o)) return 0;
+    let p = o + RAR5_SIG.length, guard = 0;
+    while (p + 4 <= b.length && guard++ < 100000) {
+      const hv = rar5Vint(b, p + 4, b.length);
+      if (!hv) return 0;
+      const headerSize = hv.v;
+      const headerStart = hv.next;
+      const headerEnd = headerStart + headerSize;
+      if (headerSize < 3 || headerEnd > b.length) return 0;
+      const t = rar5Vint(b, headerStart, headerEnd);
+      if (!t) return 0;
+      const f = rar5Vint(b, t.next, headerEnd);
+      if (!f) return 0;
+      let q = f.next, dataSize = 0;
+      if (f.v & 0x01) { const e = rar5Vint(b, q, headerEnd); if (!e) return 0; q = e.next; }
+      if (f.v & 0x02) { const d = rar5Vint(b, q, headerEnd); if (!d) return 0; dataSize = d.v; }
+      const end = headerEnd + dataSize;
+      if (end > b.length || end <= p) return 0;
+      if (t.v === 5) return end - o;
+      p = end;
+    }
+    return 0;
+  }
+
+  // RAR4：HEAD_CRC(2) type(1) flags(2) size(2) [+ADD_SIZE(4) 当 flags&0x8000]
+  function rar4Length(b, o) {
+    if (!isRar4At(b, o)) return 0;
+    let p = o + RAR4_SIG.length, guard = 0;
+    while (p + 7 <= b.length && guard++ < 100000) {
+      const type = b[p + 2];
+      const flags = u16(b, p + 3);
+      const headSize = u16(b, p + 5);
+      if (headSize < 7) return 0;
+      let add = 0;
+      if ((flags & 0x8000) && p + 11 <= b.length) add = u32(b, p + 7);
+      const end = p + headSize + add;
+      if (end > b.length || end <= p) return 0;
+      if (type === 0x7B) return end - o; // ENDARC_HEAD
+      p = end;
+    }
+    return 0;
+  }
+
+  function rarLength(b, o) {
+    const l5 = rar5Length(b, o);
+    if (l5 > 0) return l5;
+    return rar4Length(b, o);
+  }
+
   // ---------------- ZIP ----------------
   const isZipLocalAt = (b, o) => o + 4 <= b.length && b[o] === 0x50 && b[o + 1] === 0x4B && b[o + 2] === 0x03 && b[o + 3] === 0x04;
   const isZipEocdAt = (b, o) => o + 4 <= b.length && b[o] === 0x50 && b[o + 1] === 0x4B && b[o + 2] === 0x05 && b[o + 3] === 0x06;
@@ -231,6 +310,16 @@
       const len = sevenZipLength(b, c);
       if (len > 0 && c + len <= b.length) return { format: "7z", start: c, end: c + len };
     }
+    // rar（RAR4 / RAR5）
+    if (b[c] === 0x52) {
+      let len = rarLength(b, c);
+      if (len <= 0) {
+        // 加密头(-hp)等无法静态遍历时，退到下一个可识别签名或文件末尾
+        const n = findNextStart(b, c + 1);
+        len = (n > c ? n : b.length) - c;
+      }
+      if (len > 0 && c + len <= b.length) return { format: "rar", start: c, end: c + len };
+    }
     // zip
     if (isZipLocalAt(b, c)) {
       const z = zipInfo(b, c);
@@ -250,6 +339,8 @@
       if (v === 0x37) {
         const len = sevenZipLength(b, i);
         if (len > 0 && i + len <= b.length) return i;
+      } else if (v === 0x52) {
+        if (rarLength(b, i) > 0) return i;
       } else if (v === 0x50 && b[i + 1] === 0x4B && b[i + 2] === 0x03 && b[i + 3] === 0x04) {
         if (zipInfo(b, i)) return i;
       } else if (v === 0x04 && b[i + 1] === 0x22 && b[i + 2] === 0x4D && b[i + 3] === 0x18) {
@@ -280,6 +371,7 @@
   function detectPayloadType(u8) {
     const n = u8.length;
     if (n >= 6 && u8[0] === 0x37 && u8[1] === 0x7A && u8[2] === 0xBC && u8[3] === 0xAF && u8[4] === 0x27 && u8[5] === 0x1C) return "7z";
+    if (isRarAt(u8, 0)) return "rar";
     if (n >= 4 && u8[0] === 0x50 && u8[1] === 0x4B && (u8[2] === 0x03 || u8[2] === 0x05)) return "zip";
     if (n >= 4 && u8[0] === 0x04 && u8[1] === 0x22 && u8[2] === 0x4D && u8[3] === 0x18) return "lz4";
     return "file";
@@ -338,8 +430,8 @@
     return { segments, footerStart: crcPos, version: obj.v };
   }
 
-  function detectFormat(b) {
-    if (b.length >= 32 && is7zAt(b, 0) && sevenZipLength(b, 0) > 0) return "7z";
+  function detectFormat(b) {    if (b.length >= 32 && is7zAt(b, 0) && sevenZipLength(b, 0) > 0) return "7z";
+    if (isRarAt(b, 0)) return "rar";
     if (isZipLocalAt(b, 0)) return "zip";
     if (b.length >= 4 && ((b[0] === 0x04 && b[1] === 0x22 && b[2] === 0x4D && b[3] === 0x18) || isSkippableAt(b, 0))) return "lz4";
     return "other";
@@ -359,9 +451,135 @@
   function guessExtension(u8) {
     const t = detectPayloadType(u8);
     if (t === "7z") return "7z";
+    if (t === "rar") return "rar";
     if (t === "zip") return "zip";
     if (t === "lz4") return "lz4";
     return looksText(u8) ? "txt" : "bin";
+  }
+
+  // ---------------- 批量：组包 / 分组 / 命名 ----------------
+  // items: [{name, bytes, format?}] → MIXPKG（文件 + 尾部清单）
+  function buildMixpkg(items) {
+    let off = 0;
+    const meta = [];
+    for (const it of items) {
+      const bytes = it.bytes;
+      meta.push({ name: it.name || "file", format: it.format || detectFormat(bytes), offset: off, length: bytes.length });
+      off += bytes.length;
+    }
+    const footer = buildFooter(meta);
+    const out = new Uint8Array(off + footer.length);
+    let p = 0;
+    for (const it of items) { out.set(it.bytes, p); p += it.bytes.length; }
+    out.set(footer, p);
+    return out;
+  }
+
+  // items: [{name, size}] → 分组索引；mode: each | count | size
+  function planBatches(items, opts) {
+    opts = opts || {};
+    const n = items.length;
+    const all = [];
+    for (let i = 0; i < n; i++) all.push(i);
+    if (opts.mode === "count") {
+      const k = Math.max(1, Math.floor(opts.count || 1));
+      const groups = [];
+      for (let i = 0; i < all.length; i += k) groups.push(all.slice(i, i + k));
+      return groups;
+    }
+    if (opts.mode === "size") {
+      const max = Math.max(1, Math.floor(opts.maxBytes || 0));
+      const groups = [];
+      let cur = [], sum = 0;
+      for (const i of all) {
+        const s = Math.max(0, items[i].size || 0);
+        if (cur.length && sum + s > max) { groups.push(cur); cur = []; sum = 0; }
+        cur.push(i); sum += s;
+      }
+      if (cur.length) groups.push(cur);
+      return groups;
+    }
+    return all.map(i => [i]);
+  }
+
+  function baseName(name) {
+    const s = String(name == null ? "" : name);
+    const i = s.lastIndexOf(".");
+    return i > 0 ? s.slice(0, i) : s;
+  }
+
+  // 支持 {name} {n} {n:3} {count}
+  function applyNameTemplate(tpl, ctx) {
+    ctx = ctx || {};
+    let s = String(tpl == null ? "" : tpl);
+    s = s.replace(/\{name\}/gi, ctx.name == null ? "" : String(ctx.name));
+    s = s.replace(/\{count\}/gi, ctx.count == null ? "" : String(ctx.count));
+    s = s.replace(/\{n:(\d+)\}/gi, (m, d) => String(ctx.n == null ? "" : ctx.n).padStart(parseInt(d, 10), "0"));
+    s = s.replace(/\{n\}/gi, ctx.n == null ? "" : String(ctx.n));
+    return s;
+  }
+
+  function sanitizeFileName(name) {
+    let s = String(name == null ? "" : name).replace(/[\\/:*?"<>|\x00-\x1F]/g, "_").replace(/[. ]+$/, "").trim();
+    return s || "file";
+  }
+
+  // 重名自动加 (1)(2)…；used 使用小写键，兼容 Windows 不区分大小写
+  function uniqueName(name, used) {
+    const orig = sanitizeFileName(name);
+    const key = orig.toLowerCase();
+    if (!used.has(key)) { used.add(key); return orig; }
+    const m = /^(.*?)(\.[^.]*)?$/.exec(orig);
+    const base = m[1] || orig, ext = m[2] || "";
+    for (let i = 1; i < 100000; i++) {
+      const cand = base + " (" + i + ")" + ext;
+      const k = cand.toLowerCase();
+      if (!used.has(k)) { used.add(k); return cand; }
+    }
+    return orig;
+  }
+
+  function _replaceLiteral(s, find, rep, caseSensitive) {
+    if (!find) return s;
+    if (caseSensitive) return s.split(find).join(rep);
+    const esc = find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return s.replace(new RegExp(esc, "gi"), rep);
+  }
+
+  // 重命名规则只作用于主文件名，扩展名保留。
+  // 顺序：查找替换 → 大小写 → 空格转 _ → 序号 → 前缀 → 后缀
+  function applyRenameRules(name, rules, index) {
+    rules = rules || {};
+    const full = String(name == null ? "" : name);
+    const dot = full.lastIndexOf(".");
+    const base = dot > 0 ? full.slice(0, dot) : full;
+    const ext = dot > 0 ? full.slice(dot) : "";
+    let s = base;
+    const find = rules.find == null ? "" : String(rules.find);
+    const rep = rules.replace == null ? "" : String(rules.replace);
+    if (find) {
+      if (rules.regex) {
+        let re;
+        try { re = new RegExp(find, rules.caseSensitive ? "g" : "gi"); }
+        catch (e) { throw new Error("正则无效：" + (e && e.message ? e.message : e)); }
+        s = s.replace(re, rep);
+      } else {
+        s = _replaceLiteral(s, find, rep, !!rules.caseSensitive);
+      }
+    }
+    if (rules.case === "lower") s = s.toLowerCase();
+    else if (rules.case === "upper") s = s.toUpperCase();
+    if (rules.spaces) s = s.replace(/\s+/g, "_");
+    if (rules.sequence) {
+      const start = Number.isFinite(rules.start) ? rules.start : 1;
+      const pad = Math.max(1, Math.min(10, Math.floor(rules.pad || 3)));
+      const num = String(start + (index || 0)).padStart(pad, "0");
+      const sep = rules.sep == null ? "_" : String(rules.sep);
+      s = rules.seqPos === "prefix" ? num + sep + s : s + sep + num;
+    }
+    if (rules.prefix) s = String(rules.prefix) + s;
+    if (rules.suffix) s = s + String(rules.suffix);
+    return s + ext;
   }
 
   // ---------------- 外层加密容器（AES-256-GCM + PBKDF2-SHA256） ----------------
@@ -449,10 +667,13 @@
   return {
     u16, u32, u64, crc32, XXH32,
     is7zAt, sevenZipLength,
+    isRar4At, isRar5At, isRarAt, rar4Length, rar5Length, rarLength,
     isZipLocalAt, zipInfo,
     parseFrameHeader, isSkippableAt, isLz4StartAt, skipLz4, lz4Decode,
     probeAt, findNextStart, analyze, detectPayloadType,
     MIX_MAGIC, utf8Encode, utf8Decode, buildFooter, readManifest, detectFormat,
+    buildMixpkg, planBatches, baseName, applyNameTemplate, sanitizeFileName, uniqueName,
+    applyRenameRules,
     looksText, guessExtension,
     MIXENC_MAGIC, isEncryptedContainer, encryptContainer, decryptContainer
   };
