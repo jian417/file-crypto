@@ -5,18 +5,14 @@
 
 ## 在线使用
 
-https://frewily.github.io/file-crypto/
+https://jian417.github.io/file-crypto/
 
 
-## 作者与致谢
+## 作者
 
-- 原作者：[简单的喵桑 (@jian417)](https://github.com/jian417)
-- 网页部署与维护：[frewily](https://github.com/frewily)
+- [简单的喵桑 (@jian417)](https://github.com/jian417)
 
-感谢原作者开发并分享本工具。
-
-本仓库仅提供网页部署与相关维护，
-原始工具的署名及相关权利归原作者所有。
+本项目源代码见 `src/` 目录，可自行构建。
 
 
 ## 主要功能
@@ -53,6 +49,24 @@ https://frewily.github.io/file-crypto/
 2. 选择需要处理的文件。
 3. 如果文件已加密，输入正确密码。
 4. 选择需要解压或导出的内容。
+
+## 源码与构建
+
+仓库同时包含完整源码，便于二次开发：
+
+- `src/core.js` — 格式识别、合并/解压、加密逻辑（Node 与浏览器通用）
+- `src/template.html` — 页面模板
+- `src/vendor/7zz.umd.js`、`src/vendor/7zz.wasm` — 7-Zip WASM 运行时
+- `src/build.js` — 构建脚本
+- `index.html` — 由源码构建出的单文件成品（在线部署页）
+
+重新构建（需 Node.js）：
+
+```
+node src/build.js
+```
+
+会重新生成 `多格式在线解压.html`，将其作为 `index.html` 部署即可。
 
 ## 注意事项
 

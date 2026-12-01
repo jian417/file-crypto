@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>压缩包合并 / 解压（可加密）</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; padding:14px 13px 44px; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; line-height:1.55; background:#0f1115; color:#e8eaed; }
+  @media (prefers-color-scheme: light){ body{ background:#f5f6f8; color:#1c1f24; } }
+  h1 { font-size:18px; margin:2px 0 6px; }
+  .sub { font-size:12.5px; opacity:.7; margin-bottom:12px; }
+  .tabs { display:flex; gap:8px; margin-bottom:12px; }
+  .tab { flex:1; text-align:center; padding:11px; border-radius:11px; border:1px solid rgba(127,127,127,.28); background:rgba(127,127,127,.08); cursor:pointer; font-weight:700; font-size:15px; }
+  .tab.active { background:#3b82f6; color:#fff; border-color:#3b82f6; }
+  .card { background:rgba(127,127,127,.10); border:1px solid rgba(127,127,127,.20); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .card-title { font-weight:700; font-size:15px; margin-bottom:6px; }
+  .btn { display:block; width:100%; text-align:center; padding:15px 16px; font-size:16px; font-weight:700; border:0; border-radius:12px; background:#3b82f6; color:#fff; cursor:pointer; }
+  .btn.secondary { background:#4b5563; }
+  .btn.green { background:#16a34a; }
+  .btn:active{ filter:brightness(.92); }
+  .btn[disabled]{ opacity:.5; cursor:default; }
+  input[type=file]{ display:none; }
+  .status { font-size:13.5px; margin-top:10px; min-height:18px; word-break:break-all; }
+  .ok{ color:#22c55e; } .err{ color:#ef4444; } .warn{ color:#f59e0b; } .muted{ opacity:.65; }
+  .hint2 { font-size:12.5px; opacity:.72; margin-top:6px; }
+  .warn2 { color:#f59e0b; opacity:1; }
+  .item { border:1px solid rgba(127,127,127,.22); border-radius:12px; padding:10px 12px; margin:8px 0; }
+  .item-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; }
+  .item-top .chk { display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:700; word-break:break-all; }
+  .badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:20px; letter-spacing:.3px; }
+  .badge.7z{ background:#7c3aed; color:#fff; } .badge.zip{ background:#0ea5e9; color:#fff; } .badge.lz4{ background:#f59e0b; color:#111; } .badge.other{ background:#6b7280; color:#fff; }
+  .tag { font-size:11px; padding:1px 7px; border-radius:6px; background:rgba(127,127,127,.22); }
+  .pw { width:100%; padding:11px 12px; border-radius:10px; border:1px solid rgba(127,127,127,.35); background:rgba(127,127,127,.08); color:inherit; font-size:15px; }
+  .pw-row { display:flex; gap:8px; align-items:center; margin-top:8px; }
+  .pw-row .pw { flex:1; }
+  .adv-pw { margin-top:8px; }
+  .row { display:flex; gap:8px; margin-top:8px; }
+  .row > *{ flex:1; }
+  .mini { padding:9px 12px; border-radius:9px; border:1px solid rgba(127,127,127,.35); background:rgba(127,127,127,.10); color:inherit; cursor:pointer; font-size:13.5px; white-space:nowrap; }
+  .linkbtn { display:block; width:100%; margin-top:12px; padding:10px; background:none; border:0; color:#60a5fa; font-size:13.5px; font-weight:600; cursor:pointer; }
+  .res-file { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:8px 0; border-bottom:1px dashed rgba(127,127,127,.25); font-size:14px; }
+  .res-file a { color:#22c55e; font-weight:700; text-decoration:none; white-space:nowrap; }
+  .res-file .name { font-weight:600; word-break:break-all; }
+  .spinner { display:inline-block; width:14px; height:14px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:sp .7s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+  <h1>压缩包合并 / 解压</h1>
+  <div class="sub">把多个压缩包合成一个（可加密码）；或把一个合成包解开。全程在本地完成，不上传。</div>
+
+  <div class="tabs">
+    <div class="tab active" id="tabUnpack">解开一个文件</div>
+    <div class="tab" id="tabMerge">合成一个文件</div>
+  </div>
+
+  <!-- ===== 解开 ===== -->
+  <div id="paneUnpack">
+    <div class="card">
+      <button id="pick" class="btn">选择要解开的文件</button>
+      <input id="file" type="file" accept=".zip,.7z,.lz4,.mixpkg,.001,.002,.003,.004,.005,.006,.z01,.z02,.z03,.z04,.z05,.tar,.gz,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/gzip,application/x-lz4,application/octet-stream">
+      <div id="status" class="status muted">还没选择文件</div>
+      <div class="hint2">手机提示：请用 Chrome / Edge 打开本页；选文件时点“文件 / 文档”，不要点“相机 / 媒体”。文件先放到“下载”再选更稳。</div>
+    </div>
+
+    <div class="card" id="unlockCard" style="display:none">
+      <div class="card-title">这个文件被加密了</div>
+      <div class="hint2">请输入打开密码。这是“合并文件本身”的密码，跟里面压缩包的密码无关。</div>
+      <div class="pw-row">
+        <input id="openPw" class="pw" type="password" placeholder="输入打开密码">
+        <button id="eyeOpen" class="mini" type="button">显示</button>
+      </div>
+      <button id="unlockBtn" class="btn" style="margin-top:10px">解锁并查看内容</button>
+      <div id="unlockStatus" class="status"></div>
+    </div>
+
+    <div class="card" id="listCard" style="display:none">
+      <div class="card-title">文件内容</div>
+      <div class="hint2" id="summary"></div>
+      <div id="segs"></div>
+
+      <div class="pw-row" style="margin-top:10px">
+        <input id="commonPw" class="pw" type="password" placeholder="密码（压缩包有密码就填，没有就留空）">
+        <button id="eyeCommon" class="mini" type="button">显示</button>
+      </div>
+
+      <button id="extract" class="btn green" style="margin-top:12px">一键全部解压并下载</button>
+      <div id="status2" class="status"></div>
+
+      <button id="advToggle" class="linkbtn" type="button">高级选项</button>
+      <div id="advPanel" style="display:none">
+        <div class="row">
+          <button id="selAll" class="mini" type="button">全选</button>
+          <button id="selNone" class="mini" type="button">全不选</button>
+        </div>
+        <div class="hint2">勾选要处理的项；每项可单独填密码（留空则用上面的统一密码）。</div>
+        <button id="export" class="btn secondary" style="margin-top:8px">只导出原始压缩包（不解压）</button>
+      </div>
+    </div>
+
+    <div class="card" id="resultCard" style="display:none">
+      <div class="card-title">结果（若没自动下载，点下面按钮）</div>
+      <button id="downloadAll" class="mini" type="button" style="margin-bottom:8px">全部下载</button>
+      <div id="results"></div>
+    </div>
+  </div>
+
+  <!-- ===== 合并 ===== -->
+  <div id="paneMerge" style="display:none">
+    <div class="card">
+      <button id="mpick" class="btn">选择要合并的压缩包（可多选）</button>
+      <input id="mfiles" type="file" multiple accept=".zip,.7z,.lz4,.mixpkg,.001,.002,.003,.004,.005,.006,.z01,.z02,.z03,.z04,.z05,.tar,.gz,application/zip,application/x-zip-compressed,application/x-7z-compressed,application/gzip,application/x-lz4,application/octet-stream">
+      <div id="mstatus" class="status muted">还没选择文件</div>
+      <div class="hint2">手机提示：请用 Chrome / Edge 打开本页；选文件时点“文件 / 文档”，不要点“相机 / 媒体”。</div>
+    </div>
+
+    <div class="card" id="mlistCard" style="display:none">
+      <div class="card-title">合并顺序（分卷乱序也没关系，解开时会自动按编号排好）</div>
+      <div id="mlist"></div>
+
+      <div class="pw-row" style="margin-top:10px">
+        <span class="mini" style="cursor:default">保存为</span>
+        <input id="mout" class="pw" style="text-align:left" value="合并包.mixpkg">
+      </div>
+
+      <div class="card-title" style="margin-top:16px">给合并后的文件加密码（强烈建议）</div>
+      <div class="hint2">设置后整个合并文件会被加密，其他解压软件打不开，也看不到里面有哪些文件。此密码与里面压缩包的密码无关。</div>
+      <div class="pw-row">
+        <input id="mergePw" class="pw" type="password" placeholder="打开密码（留空=不加密）">
+        <button id="eyeMerge" class="mini" type="button">显示</button>
+      </div>
+      <div class="pw-row" id="mergePw2Row" style="display:none">
+        <input id="mergePw2" class="pw" type="password" placeholder="再输一次打开密码（确认）">
+        <button id="eyeMerge2" class="mini" type="button">显示</button>
+      </div>
+      <div id="encHint" class="hint2 warn2"></div>
+
+      <button id="merge" class="btn green" style="margin-top:10px">合并并下载</button>
+      <div id="mstatus2" class="status"></div>
+    </div>
+
+    <div class="card" id="mresultCard" style="display:none">
+      <div class="card-title">合并结果</div>
+      <div id="mresults"></div>
+    </div>
+  </div>
+
+  <div class="hint2" style="margin-top:14px">支持 ZIP / 7z / LZ4，含分卷。大文件受浏览器内存限制（建议 1GB 以内）。手机上若提示“读取不到文件内容”，请先把文件保存到手机的“下载/本地”再选择，不要直接从云盘或聊天记录里选。</div>
+
+<script>/*__CORE_JS__*/</script>
+<script>/*__SEVENZIP_UMD__*/</script>
+<script>
+"use strict";
+const WASM_BASE64 = "__WASM_BASE64__";
+const $ = (id) => document.getElementById(id);
+const FMT = { "7z": "7z 压缩包", zip: "ZIP 压缩包", lz4: "LZ4 文件", other: "文件" };
+function fmtSize(n){ return n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(1)+" KB":n+" B"; }
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+const tick = () => new Promise(r => setTimeout(r, 0));
+function hexAll(u8){ let s=""; for(let i=0;i<u8.length;i++) s+=u8[i].toString(16).padStart(2,"0"); return s; }
+function show(el, yes){ el.style.display = yes ? "block" : "none"; }
+function setStatus(el,t,c){ if(!el) return; el.className="status "+(c||"muted"); el.innerHTML=t; }
+function bindEye(btnId, inputId){ const b=$(btnId), i=$(inputId); if(!b||!i) return; b.addEventListener("click",()=>{ i.type = i.type==="password"?"text":"password"; b.textContent = i.type==="password"?"显示":"隐藏"; }); }
+
+// 读取所选文件为字节。手机端 file.arrayBuffer() 偶发 NotFoundError/不支持，
+// 依次尝试：原生 arrayBuffer → FileReader → Response → 延时重试一次。
+function readViaFileReader(file){
+  return new Promise((resolve,reject)=>{
+    try{
+      const fr=new FileReader();
+      fr.onload=()=>resolve(fr.result);
+      fr.onerror=()=>reject(fr.error || new Error("FileReader 读取失败"));
+      fr.readAsArrayBuffer(file);
+    }catch(e){ reject(e); }
+  });
+}
+async function readChunked(file, chunkSize){
+  const size=file.size||0; const out=new Uint8Array(size); let off=0;
+  while(off<size){
+    const end=Math.min(off+chunkSize,size); const slice=file.slice(off,end);
+    let part=null;
+    if(slice && typeof slice.arrayBuffer==="function"){ try{ part=new Uint8Array(await slice.arrayBuffer()); }catch(e){} }
+    if(!part){ part=new Uint8Array(await readViaFileReader(slice)); }
+    out.set(part,off); off=end;
+  }
+  return out;
+}
+async function readFileBytes(file){
+  const errs=[]; const size=(file&&file.size)||0;
+  // 大文件优先分块：部分手机对 content:// 的单次大读取会失败，按 8MB 分段更稳
+  if(size>16*1024*1024 && size<=1536*1024*1024){
+    try{ return await readChunked(file, 8*1024*1024); }catch(e){ errs.push(e); }
+  }
+  if(file && typeof file.arrayBuffer==="function"){
+    try{ return new Uint8Array(await file.arrayBuffer()); }catch(e){ errs.push(e); }
+  }else{ errs.push(new Error("此浏览器不支持 file.arrayBuffer")); }
+  try{ return new Uint8Array(await readViaFileReader(file)); }catch(e){ errs.push(e); }
+  try{ if(typeof Response!=="undefined"){ return new Uint8Array(await new Response(file).arrayBuffer()); } }catch(e){ errs.push(e); }
+  if(size>0 && size<=1536*1024*1024){ try{ return await readChunked(file, 8*1024*1024); }catch(e){ errs.push(e); } }
+  // 对象 URL + fetch 再试一次
+  try{
+    if(typeof URL!=="undefined" && URL.createObjectURL && typeof fetch==="function"){
+      const url=URL.createObjectURL(file);
+      try{ const ab=await (await fetch(url)).arrayBuffer(); return new Uint8Array(ab); }
+      finally{ try{ URL.revokeObjectURL(url); }catch(e){} }
+    }
+  }catch(e){ errs.push(e); }
+  try{ await new Promise(r=>setTimeout(r,150)); if(file&&typeof file.arrayBuffer==="function"){ return new Uint8Array(await file.arrayBuffer()); } }catch(e){ errs.push(e); }
+  const last=errs[errs.length-1];
+  const ua=(typeof navigator!=="undefined"&&navigator.userAgent)?navigator.userAgent:"";
+  const wv=/;\s*wv\)/.test(ua)||/MicroMessenger|QQ\/|AlipayClient|Weibo/i.test(ua);
+  const info=(file&&file.name)?("（"+file.name+"，"+(file.size||0)+" 字节"+(file.type?("，类型 "+file.type):"")+"）"):"";
+  throw new Error("读取不到文件内容"+info+(last&&last.name?(" 原因："+last.name):"")+"。"+(wv?"当前看起来是 App 内置浏览器/微信，请改用 Chrome 或 Edge 打开本页再选文件。":"若小文件也读不了，说明当前浏览器/入口无法读取文件，请用 Chrome 或 Edge 打开；若只有这个大文件读不了，请把文件复制到手机“下载”目录后再选。"));
+}
+
+// ---------- 7z 引擎 ----------
+let _szP = null, _szLog = [], _szExit = null;
+function b64ToBytes(b64){ const bin=atob(b64); const n=bin.length; const o=new Uint8Array(n); for(let i=0;i<n;i++)o[i]=bin.charCodeAt(i); return o; }
+function get7z(){
+  if(_szP) return _szP;
+  _szP = (async () => {
+    if(!window.SevenZip) throw new Error("7z 引擎脚本未加载");
+    const u8=b64ToBytes(WASM_BASE64);
+    const wasmBinary=u8.buffer.slice(u8.byteOffset,u8.byteOffset+u8.byteLength);
+    return await window.SevenZip({ wasmBinary, noExitRuntime:true, quit:(c)=>{ _szExit=c; }, print:(s)=>{ _szLog.push(s); }, printErr:(s)=>{ _szLog.push("ERR "+s); } });
+  })();
+  return _szP;
+}
+function rmrf(sz,p){ try{ const st=sz.FS.stat(p); if(sz.FS.isDir(st.mode)){ let ns=[]; try{ns=sz.FS.readdir(p);}catch(e){} for(const n of ns){ if(n!=="."&&n!=="..") rmrf(sz,p+"/"+n); } try{sz.FS.rmdir(p);}catch(e){} } else { try{sz.FS.unlink(p);}catch(e){} } }catch(e){} }
+let _ctr=0;
+function sanitizeName(n){ return String(n==null?"":n).replace(/[\/\\]/g,"_"); }
+// 通用解压：把 files 写进临时目录，对 mainName 执行 x；严格判定成功（无异常、有非空产出、日志无报错）
+async function run7z(files, mainName, password){
+  const sz=await get7z();
+  const dir="/r"+(++_ctr);
+  try{ sz.FS.mkdir(dir); }catch(e){}
+  for(const f of files){ try{ sz.FS.writeFile(dir+"/"+sanitizeName(f.name), f.bytes); }catch(e){} }
+  const outDir=dir+"/out"; try{ sz.FS.mkdir(outDir); }catch(e){}
+  _szLog=[]; _szExit=null;
+  const args=["x", dir+"/"+sanitizeName(mainName), "-o"+outDir, "-y", "-bso0", "-bsp0"];
+  if(password) args.push("-p"+password);
+  let threw=null; try{ sz.callMain(args); }catch(e){ threw=e; }
+  const out=[];
+  (function walk(d,rel){ let ns=[]; try{ns=sz.FS.readdir(d);}catch(e){return;} for(const n of ns){ if(n==="."||n==="..")continue; const p=d+"/"+n; let st; try{st=sz.FS.stat(p);}catch(e){continue;} if(sz.FS.isDir(st.mode)) walk(p, rel?rel+"/"+n:n); else if(sz.FS.isFile(st.mode)) out.push({name: rel?rel+"/"+n:n, bytes: sz.FS.readFile(p)}); } })(outDir,"");
+  const log=_szLog.join("\n");
+  const badLog=/Wrong password|Data Error|CRC Failed|Headers Error|Unavailable data|Can not open|Cannot open|Is not archive|ERROR:/i.test(log);
+  const total=out.reduce((a,f)=>a+f.bytes.length,0);
+  const ok = !threw && out.length>0 && total>0 && !badLog;
+  rmrf(sz,dir);
+  return { files: out, ok, threw, log, exit: _szExit };
+}
+function download(name,bytes,container){
+  const blob=new Blob([bytes],{type:"application/octet-stream"}); const url=URL.createObjectURL(blob);
+  if(container){ const row=document.createElement("div"); row.className="res-file"; const a=document.createElement("a"); a.href=url; a.download=name; a.textContent="下载"; const span=document.createElement("span"); span.innerHTML='<span class="name">'+esc(name)+'</span> <span class="muted">('+fmtSize(bytes.length)+')</span>'; row.appendChild(span); row.appendChild(a); container.appendChild(row); }
+  try{ const a=document.createElement("a"); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); }catch(e){}
+}
+
+// ---------- 标签切换 ----------
+$("tabUnpack").addEventListener("click",()=>{ $("tabUnpack").classList.add("active");$("tabMerge").classList.remove("active");$("paneUnpack").style.display="block";$("paneMerge").style.display="none"; });
+$("tabMerge").addEventListener("click",()=>{ $("tabMerge").classList.add("active");$("tabUnpack").classList.remove("active");$("paneMerge").style.display="block";$("paneUnpack").style.display="none"; });
+
+// =========================================================
+// 解开
+// =========================================================
+const segsEl=$("segs"), listCard=$("listCard"), resultCard=$("resultCard"), resultsEl=$("results");
+const statusEl=$("status"), status2El=$("status2"), unlockCard=$("unlockCard");
+let buf=null, rawSegs=[], entries=[], busy=false, advUnpack=false, encBuf=null;
+
+// 把物理段整理成逻辑项：单包 or 分卷合集
+function buildEntries(raw, hasManifest){
+  const list=[]; const used=new Set();
+  if(hasManifest){
+    const num={};
+    raw.forEach((s,i)=>{ if(!s.name) return; const m=/^(.*)\.(\d{3,})$/i.exec(s.name); if(m){ const k=m[1].toLowerCase(); (num[k]=num[k]||{base:m[1],items:[]}).items.push({i,idx:+m[2]}); } });
+    for(const k in num){ const g=num[k]; if(g.items.length>=2){ g.items.sort((a,b)=>a.idx-b.idx); g.items.forEach(x=>used.add(x.i)); list.push({ type:"volume", name:g.base+" [分卷 "+g.items.length+"]", base:g.base, members:g.items.map(x=>x.i), vkind:"num" }); } }
+    const z={};
+    raw.forEach((s,i)=>{ if(!s.name) return; const m=/^(.*)\.z(\d{2,})$/i.exec(s.name); if(m){ const k=m[1].toLowerCase(); (z[k]=z[k]||{base:m[1],parts:[]}).parts.push({i,idx:+m[2]}); } });
+    raw.forEach((s,i)=>{ if(!s.name||used.has(i))return; if(/\.zip$/i.test(s.name)){ const k=s.name.replace(/\.zip$/i,"").toLowerCase(); if(z[k]) z[k].zipIdx=i; } });
+    for(const k in z){ const g=z[k]; if(g.parts.length>=1 && g.zipIdx!==undefined && !used.has(g.zipIdx)){ g.parts.sort((a,b)=>a.idx-b.idx); const mem=g.parts.map(x=>x.i); mem.push(g.zipIdx); mem.forEach(x=>used.add(x)); list.push({ type:"volume", name:g.base+".zip [分卷 "+(g.parts.length+1)+"]", base:g.base+".zip", members:mem, vkind:"zipspanned" }); } }
+  }
+  raw.forEach((s,i)=>{ if(!used.has(i)) list.push({ type:"single", name:s.name, base:s.name, members:[i] }); });
+  list.sort((a,b)=> Math.min(...a.members.map(i=>raw[i].start)) - Math.min(...b.members.map(i=>raw[i].start)) );
+  for(const e of list){
+    if(e.type==="single"){ const s=raw[e.members[0]]; e.format=s.format; e.size=s.end-s.start; }
+    else { e.size=e.members.reduce((a,i)=>a+(raw[i].end-raw[i].start),0); let b=(e.base||"").toLowerCase(); e.format = b.endsWith(".7z")?"7z": b.endsWith(".zip")?"zip": "other"; }
+  }
+  return list;
+}
+function assembleVolume(e){
+  const parts=e.members.map(i=>rawSegs[i]);
+  const total=parts.reduce((a,p)=>a+(p.end-p.start),0);
+  const out=new Uint8Array(total); let o=0;
+  for(const p of parts){ out.set(buf.subarray(p.start,p.end), o); o+=p.end-p.start; }
+  return out;
+}
+function stripExtName(base){ return base? base.replace(/\.[^.\/]+$/,"") : base; }
+
+function renderEntries(){
+  segsEl.innerHTML="";
+  entries.forEach((e,li)=>{
+    const needPw = e.format==="zip"||e.format==="7z";
+    const div=document.createElement("div"); div.className="item";
+    const title = e.name ? esc(e.name) : ("第 "+(li+1)+" 个");
+    const volTag = e.type==="volume" ? '<span class="tag">分卷已合并</span>' : '';
+    let html =
+      '<div class="item-top">'+
+        '<label class="chk"><input type="checkbox" data-sel="'+li+'" checked> <span>'+title+'</span></label>'+
+        '<span class="badge '+e.format+'">'+FMT[e.format]+'</span>'+ volTag +
+        '<span class="muted">'+fmtSize(e.size)+'</span>'+
+      '</div>';
+    if(advUnpack){
+      html += '<input class="pw adv-pw" type="password" data-pw="'+li+'" placeholder="'+(needPw?"这一项的密码（不填=用上面的统一密码）":"一般不需要密码")+'">';
+    }
+    div.innerHTML=html;
+    segsEl.appendChild(div);
+  });
+}
+
+function processPlain(bytes){
+  const man=MixCore.readManifest(bytes);
+  let hasManifest=false;
+  if(man && man.segments.every(s=>s.start>=0 && s.end<=man.footerStart && s.end<=bytes.length)){
+    rawSegs=man.segments.map(s=>({format:s.format,start:s.start,end:s.end,name:s.name})); hasManifest=true;
+  }else{
+    rawSegs=MixCore.analyze(bytes).map(s=>({format:s.format,start:s.start,end:s.end,name:null}));
+  }
+  entries=buildEntries(rawSegs, hasManifest);
+  window.__segmentsRaw=rawSegs.map(s=>({format:s.format,start:s.start,end:s.end,name:s.name}));
+  window.__segs=window.__segmentsRaw;
+  window.__entries=entries.map(e=>({type:e.type,name:e.name,format:e.format,size:e.size,members:e.members.map(i=>({name:rawSegs[i].name,format:rawSegs[i].format,start:rawSegs[i].start,end:rawSegs[i].end}))}));
+  if(!entries.length){ setStatus(statusEl,"没有识别到可解开的压缩包。","err"); show(listCard,false); return; }
+  renderEntries();
+  show(listCard,true);
+  setStatus(statusEl,(hasManifest?"已识别 ":"识别到 ")+entries.length+" 个压缩包"+(hasManifest?"（已还原原始文件名）":"")+"。","ok");
+  $("summary").textContent="共 "+entries.length+" 个，默认已全部勾选，直接点下面的绿色按钮即可。";
+  setStatus(status2El,"");
+}
+
+$("pick").addEventListener("click",()=>{ if(!busy) $("file").click(); });
+$("file").addEventListener("change", async (e)=>{
+  const file=e.target.files && e.target.files[0]; if(!file) return;
+  show(resultCard,false); resultsEl.innerHTML="";
+  show(listCard,false); show(unlockCard,false); encBuf=null; buf=null;
+  setStatus(statusEl,"读取中…");
+  try{
+    if(file.size>1024*1024*1024) setStatus(statusEl,"文件超过 1GB，浏览器可能内存不足。","warn");
+    const u8=await readFileBytes(file); await tick();
+    if(MixCore.isEncryptedContainer(u8)){
+      encBuf=u8; buf=null;
+      show(unlockCard,true); show(listCard,false); show(resultCard,false);
+      $("openPw").value=""; setStatus($("unlockStatus"),"");
+      setStatus(statusEl,"这是加密文件，请在下面输入打开密码解锁。","warn");
+      try{ $("openPw").focus(); }catch(_){}
+    }else{
+      buf=u8; processPlain(u8);
+    }
+  }catch(err){ setStatus(statusEl,"读取失败："+(err&&err.message?err.message:err),"err"); }
+  finally{ e.target.value=""; }
+});
+
+$("unlockBtn").addEventListener("click", async ()=>{
+  if(!encBuf) return;
+  const pw=$("openPw").value;
+  if(!pw){ setStatus($("unlockStatus"),"请输入打开密码。","warn"); return; }
+  $("unlockBtn").disabled=true;
+  setStatus($("unlockStatus"),'<span class="spinner"></span>正在解锁…');
+  try{
+    const inner=await MixCore.decryptContainer(encBuf, pw);
+    encBuf=null; show(unlockCard,false); buf=inner;
+    processPlain(inner);
+    setStatus($("unlockStatus"),"");
+    window.__unlocked=true;
+  }catch(err){ setStatus($("unlockStatus"),esc(err&&err.message?err.message:err),"err"); window.__unlockError=String(err&&err.message?err.message:err); }
+  finally{ $("unlockBtn").disabled=false; }
+});
+
+$("selAll").addEventListener("click",()=>segsEl.querySelectorAll("input[data-sel]").forEach(c=>c.checked=true));
+$("selNone").addEventListener("click",()=>segsEl.querySelectorAll("input[data-sel]").forEach(c=>c.checked=false));
+$("advToggle").addEventListener("click",()=>{ advUnpack=!advUnpack; show($("advPanel"),advUnpack); $("advToggle").textContent=advUnpack?"收起高级选项":"高级选项"; renderEntries(); });
+$("downloadAll").addEventListener("click",()=>{ resultsEl.querySelectorAll("a").forEach((a,i)=>setTimeout(()=>a.click(), i*150)); });
+
+$("extract").addEventListener("click", async ()=>{
+  if(busy||!buf) return;
+  busy=true; $("extract").disabled=true; show(resultCard,true); resultsEl.innerHTML="";
+  const selected=[...segsEl.querySelectorAll("input[data-sel]:checked")].map(c=>+c.dataset.sel);
+  if(!selected.length){ setStatus(status2El,"请至少勾选一个。","warn"); busy=false; $("extract").disabled=false; return; }
+  const common=$("commonPw").value||"";
+  const perItem={};
+  if(advUnpack){ segsEl.querySelectorAll("input[data-pw]").forEach(inp=>{ perItem[inp.dataset.pw]=inp.value; }); }
+  const results=[], errors=[];
+  try{
+    setStatus(status2El,'<span class="spinner"></span>正在准备解压引擎…'); await get7z();
+    for(const li of selected){
+      const e=entries[li];
+      const pw = (perItem[li]!==undefined && perItem[li]!=="") ? perItem[li] : common;
+      setStatus(status2El,'<span class="spinner"></span>正在解压第 '+(li+1)+' 个（'+FMT[e.format]+'）…'); await tick();
+      try{
+        if(e.type==="volume"){
+          const base=stripExtName(e.base);
+          const vols=e.members.map(i=>({ name: rawSegs[i].name || ("vol"+i), bytes: buf.subarray(rawSegs[i].start, rawSegs[i].end) }));
+          let mainName;
+          if(e.vkind==="zipspanned"){ const z=vols.find(v=>/\.zip$/i.test(v.name)); mainName=(z||vols[vols.length-1]).name; }
+          else { mainName=vols[0].name; }
+          let r=await run7z(vols, mainName, pw);
+          if(!r.ok){ const concat=assembleVolume(e); const nm="in."+(e.format==="zip"?"zip":e.format==="7z"?"7z":"bin"); r=await run7z([{name:nm,bytes:concat}], nm, pw); }
+          if(!r.ok) throw new Error(pw?"密码不正确，或这个压缩包打不开":"这个压缩包需要密码");
+          for(const f of r.files){ const dn=(base+"_"+f.name.split("/").pop()).trim(); download(dn,f.bytes,resultsEl); results.push({name:dn,size:f.bytes.length,bytes:f.bytes}); }
+        }else{
+          const s=rawSegs[e.members[0]];
+          if(s.format==="lz4"){
+            const inner=MixCore.lz4Decode(buf,s.start,s.end);
+            const pt=MixCore.detectPayloadType(inner);
+            if(pt==="7z"||pt==="zip"){
+              const nm="in."+(pt==="zip"?"zip":"7z");
+              const r=await run7z([{name:nm,bytes:inner}], nm, pw);
+              if(!r.ok) throw new Error(pw?"密码不正确，或这个压缩包打不开":"这个压缩包需要密码");
+              const base=stripExtName(s.name||("第"+(li+1)+"个"));
+              for(const f of r.files){ const dn=(base+"_"+f.name.split("/").pop()).trim(); download(dn,f.bytes,resultsEl); results.push({name:dn,size:f.bytes.length,bytes:f.bytes}); }
+            }else{
+              let nm;
+              if(s.name && /\.lz4$/i.test(s.name)) nm = s.name.replace(/\.lz4$/i,"");
+              else { const base = s.name? stripExtName(s.name) : ("第"+(li+1)+"个"); nm = base+"."+MixCore.guessExtension(inner); }
+              nm=nm.trim(); download(nm,inner,resultsEl); results.push({name:nm,size:inner.length,bytes:inner});
+            }
+          }else if(s.format==="zip"||s.format==="7z"){
+            const nm="in."+s.format;
+            const r=await run7z([{name:nm,bytes:buf.subarray(s.start,s.end)}], nm, pw);
+            if(!r.ok) throw new Error(pw?"密码不正确，或这个压缩包打不开":"这个压缩包需要密码");
+            const base=stripExtName(s.name||("第"+(li+1)+"个"));
+            for(const f of r.files){ const dn=(base+"_"+f.name.split("/").pop()).trim(); download(dn,f.bytes,resultsEl); results.push({name:dn,size:f.bytes.length,bytes:f.bytes}); }
+          }else{
+            throw new Error("这一项不是压缩包，请用“高级选项”里的“只导出原始压缩包”");
+          }
+        }
+      }catch(err){ errors.push("第 "+(li+1)+" 个："+(err&&err.message?err.message:err)); }
+    }
+    const parts=["完成：解出 "+results.length+" 个文件"+(errors.length?("，失败 "+errors.length+" 个"):"")+"。"];
+    if(errors.length) parts.push('<span class="err">'+errors.map(esc).join("<br>")+"</span>");
+    setStatus(status2El,parts.join("<br>"),errors.length?"warn":"ok");
+    window.__results=results.map(r=>({name:r.name,size:r.size,hex:r.size<=8192?hexAll(r.bytes):""}));
+    window.__errors=errors.slice();
+  }catch(err){ setStatus(status2El,"引擎出错："+(err&&err.message?err.message:err),"err"); window.__errors=[String(err&&err.message?err.message:err)]; }
+  finally{ window.__done=true; busy=false; $("extract").disabled=false; }
+});
+
+$("export").addEventListener("click", ()=>{
+  if(!buf) return;
+  const selected=[...segsEl.querySelectorAll("input[data-sel]:checked")].map(c=>+c.dataset.sel);
+  if(!selected.length){ setStatus(status2El,"请至少勾选一个。","warn"); return; }
+  show(resultCard,true); resultsEl.innerHTML="";
+  const arr=[];
+  for(const li of selected){
+    const e=entries[li];
+    for(const i of e.members){
+      const s=rawSegs[i];
+      const name = s.name || ("第"+(li+1)+"个."+(s.format==="other"?"bin":s.format));
+      const bytes = buf.subarray(s.start,s.end);
+      download(name, bytes, resultsEl);
+      arr.push({name, size:bytes.length, hex: bytes.length<=8192?hexAll(bytes):""});
+    }
+  }
+  setStatus(status2El,"已导出 "+arr.length+" 个原文件（文件名已还原）。","ok");
+  window.__exports=arr; window.__exportDone=true;
+});
+
+// =========================================================
+// 合并
+// =========================================================
+let mItems=[];
+const mlistEl=$("mlist"), mlistCard=$("mlistCard"), mresultCard=$("mresultCard"), mresultsEl=$("mresults");
+const mstatusEl=$("mstatus"), mstatus2El=$("mstatus2");
+function detectFormatBytes(u8){
+  if(u8.length>=32 && MixCore.is7zAt(u8,0) && MixCore.sevenZipLength(u8,0)>0) return "7z";
+  if(MixCore.isZipLocalAt(u8,0)) return "zip";
+  if(u8.length>=4 && ((u8[0]===0x04&&u8[1]===0x22&&u8[2]===0x4D&&u8[3]===0x18)||MixCore.isSkippableAt(u8,0))) return "lz4";
+  return "other";
+}
+function renderMList(){
+  mlistEl.innerHTML="";
+  mItems.forEach((it,i)=>{
+    const div=document.createElement("div"); div.className="item";
+    div.innerHTML='<div class="item-top"><b>第 '+(i+1)+' 个</b> <span class="badge '+it.format+'">'+FMT[it.format]+'</span> <span class="name" style="word-break:break-all">'+esc(it.name)+'</span> <span class="muted">'+fmtSize(it.bytes.length)+'</span></div>'+
+      '<div class="row"><button class="mini" data-up="'+i+'" type="button">上移</button><button class="mini" data-down="'+i+'" type="button">下移</button><button class="mini" data-del="'+i+'" type="button">移除</button></div>';
+    mlistEl.appendChild(div);
+  });
+  show(mlistCard, mItems.length>0);
+}
+mlistEl.addEventListener("click",(e)=>{ const t=e.target; if(!t.dataset) return;
+  if(t.dataset.up!==undefined){ const i=+t.dataset.up; if(i>0){ [mItems[i-1],mItems[i]]=[mItems[i],mItems[i-1]]; renderMList(); } }
+  else if(t.dataset.down!==undefined){ const i=+t.dataset.down; if(i<mItems.length-1){ [mItems[i+1],mItems[i]]=[mItems[i],mItems[i+1]]; renderMList(); } }
+  else if(t.dataset.del!==undefined){ const i=+t.dataset.del; mItems.splice(i,1); renderMList(); }
+});
+$("mpick").addEventListener("click",()=>$("mfiles").click());
+$("mfiles").addEventListener("change", async (e)=>{
+  const files=[...(e.target.files||[])]; if(!files.length) return;
+  try{
+    for(const f of files){ const u8=await readFileBytes(f); mItems.push({name:f.name,bytes:u8,format:detectFormatBytes(u8)}); }
+    renderMList(); setStatus(mstatusEl,"已加入 "+mItems.length+" 个文件。","ok");
+  }catch(err){ setStatus(mstatusEl,"读取文件失败："+(err&&err.message?err.message:err),"err"); }
+  finally{ e.target.value=""; }
+});
+
+function updateEncHint(){
+  const v=$("mergePw").value;
+  show($("mergePw2Row"), !!v);
+  $("encHint").textContent = v ? "已设置密码：合并文件会被加密，其他解压软件打不开。请牢记，忘记无法恢复。" : "未设置密码：其他解压软件可能看到里面的内容，建议设置。";
+}
+$("mergePw").addEventListener("input", updateEncHint);
+
+$("merge").addEventListener("click", async ()=>{
+  if(!mItems.length){ setStatus(mstatus2El,"请先选择文件。","warn"); return; }
+  if($("merge").disabled) return;
+  const pw=($("mergePw").value||"");
+  if(pw){
+    const pw2=($("mergePw2").value||"");
+    if(pw!==pw2){ setStatus(mstatus2El,"两次输入的打开密码不一样，请检查后再合并。","warn"); return; }
+  }
+  $("merge").disabled=true;
+  try{
+    setStatus(mstatus2El,'<span class="spinner"></span>正在合并…'); await tick();
+    let off=0; const meta=[];
+    for(const it of mItems){ meta.push({name:it.name,format:it.format,offset:off,length:it.bytes.length}); off+=it.bytes.length; }
+    const footer=MixCore.buildFooter(meta);
+    const inner=new Uint8Array(off+footer.length);
+    let p=0; for(const it of mItems){ inner.set(it.bytes,p); p+=it.bytes.length; }
+    inner.set(footer,p);
+    const outName=($("mout").value||"合并包.mixpkg").trim()||"合并包.mixpkg";
+    let out=inner, encrypted=false;
+    if(pw){ setStatus(mstatus2El,'<span class="spinner"></span>正在加密合并文件…'); await tick(); out=await MixCore.encryptContainer(inner, pw); encrypted=true; }
+    show(mresultCard,true); mresultsEl.innerHTML="";
+    download(outName,out,mresultsEl);
+    if(encrypted) setStatus(mstatus2El,"完成！已加密并合并 "+mItems.length+" 个文件，共 "+fmtSize(out.length)+"。请牢记打开密码，忘了无法恢复。","ok");
+    else setStatus(mstatus2El,"完成！已合并 "+mItems.length+" 个文件，共 "+fmtSize(out.length)+"。未加密：其他解压软件可能看到里面内容。","warn");
+    window.__mergedHex=out.length<=2000000?hexAll(out):""; window.__mergedName=outName; window.__mergedEncrypted=encrypted; window.__mergedIsEnc=MixCore.isEncryptedContainer(out); window.__mergeDone=true;
+  }catch(err){ setStatus(mstatus2El,"合并失败："+(err&&err.message?err.message:err),"err"); window.__mergeDone=true; window.__mergeError=String(err&&err.message?err.message:err); }
+  finally{ $("merge").disabled=false; }
+});
+
+// 初始化
+bindEye("eyeOpen","openPw"); bindEye("eyeCommon","commonPw"); bindEye("eyeMerge","mergePw"); bindEye("eyeMerge2","mergePw2");
+updateEncHint();
+</script>
+</body>
+</html>
